@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <title>Lampyris — 水中の光</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #02060c; overflow: hidden; }
+    #scene { display: block; width: 100vw; height: 100vh; }
+    #overlay {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 0.6em; cursor: pointer;
+      background: radial-gradient(circle at center, rgba(10,30,50,0.35), rgba(2,6,12,0.85));
+      color: #bfe6ff; font-family: system-ui, sans-serif; letter-spacing: 0.15em;
+      transition: opacity 1.2s ease; z-index: 10;
+    }
+    #overlay.hidden { opacity: 0; pointer-events: none; }
+    #overlay .title { font-size: 1.6rem; font-weight: 300; margin-bottom: 1.6em; } /* 収録曲モードから少し離して上に */
+    /* イントロ（最初の一枚）: Lampyris と「はじめる」だけ。押すとモード選択へ。 */
+    #intro {
+      position: fixed; inset: 0; z-index: 12; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1.3em; cursor: pointer;
+      background: radial-gradient(circle at center, rgba(10, 30, 50, 0.35), rgba(2, 6, 12, 0.85));
+      color: #bfe6ff; font-family: system-ui, sans-serif; letter-spacing: 0.15em;
+      transition: opacity 1s ease;
+    }
+    #intro.hidden { opacity: 0; pointer-events: none; }
+    #intro .title { font-size: 2.5rem; font-weight: 200; letter-spacing: 0.34em; }
+    #intro .sub { font-size: 0.8rem; opacity: 0.5; letter-spacing: 0.22em; margin-top: -0.4em; }
+    #intro .start {
+      font-family: inherit; font-size: 1rem; letter-spacing: 0.22em; cursor: pointer; color: #d8efff;
+      background: rgba(20, 50, 80, 0.4); border: 1px solid rgba(150, 200, 230, 0.45); border-radius: 999px;
+      padding: 0.7em 2.6em; margin-top: 0.5em;
+      transition: background 0.25s ease, border-color 0.25s ease, transform 0.1s ease;
+    }
+    #intro .start:hover { background: rgba(40, 90, 140, 0.55); border-color: rgba(185, 222, 246, 0.85); }
+    #intro .start:active { transform: scale(0.98); }
+    #overlay .hint { font-size: 0.85rem; opacity: 0.6; min-height: 1.2em; margin-top: 1.6em; } /* モード群から少し離す */
+    /* モード選択（デモ / ライブ）。世界観に馴染むほの青いガラスのボタン。 */
+    #overlay .modes { display: flex; flex-direction: column; gap: 0.55em; margin: 0.4em 0 0.2em; }
+    /* 収録曲ボタン群（manifest から JS が生成）。.modes と同じ縦並び・間隔で馴染ませる。 */
+    #overlay .songlist { display: flex; flex-direction: column; gap: 0.55em; }
+    #overlay .mode {
+      font-family: inherit; font-size: 0.95rem; letter-spacing: 0.12em; cursor: pointer;
+      color: #d3ecff; background: rgba(20, 50, 80, 0.35);
+      border: 1px solid rgba(150, 200, 230, 0.35); border-radius: 999px;
+      padding: 0.6em 1.6em; min-width: 16em;
+      transition: background 0.25s ease, border-color 0.25s ease, transform 0.1s ease;
+    }
+    #overlay .mode:hover { background: rgba(40, 90, 140, 0.5); border-color: rgba(185, 222, 246, 0.8); }
+    #overlay .mode:active { transform: scale(0.98); }
+    #overlay .mode .sub { display: block; font-size: 0.68rem; opacity: 0.55; letter-spacing: 0.08em; margin-top: 0.2em; }
+    #overlay .songlist { align-items: center; } /* 収録曲ボタンを中央に揃える（幅を統一） */
+    /* ===== 大きな3章立て: 収録曲モード / アップロードモード / ライブモード ===== */
+    #overlay .modes { gap: 1.5em; }
+    #overlay .modegroup { display: flex; flex-direction: column; align-items: center; gap: 0.7em; width: min(88vw, 22em); }
+    #overlay .modegroup + .modegroup { border-top: 1px solid rgba(150, 200, 230, 0.14); padding-top: 1.4em; } /* 章の区切り線 */
+    #overlay .modehead {
+      font-size: 0.92rem; letter-spacing: 0.3em; font-weight: 300; color: rgba(212, 233, 250, 0.95);
+      display: inline-flex; align-items: center; gap: 0.7em;
+    }
+    #overlay .modehead .tag {
+      font-size: 0.56rem; letter-spacing: 0.14em; opacity: 0.6; padding: 0.12em 0.6em;
+      border: 1px solid rgba(150, 200, 230, 0.35); border-radius: 999px;
+    }
+    #overlay .modenote { font-size: 0.66rem; opacity: 0.45; letter-spacing: 0.06em; }
+    /* ライブ: マイク/タブを小さく横並び */
+    #overlay .liverow { display: flex; flex-direction: row; gap: 0.6em; justify-content: center; flex-wrap: wrap; }
+    #overlay .mode.mini { min-width: 10em; font-size: 0.82rem; padding: 0.5em 1em; letter-spacing: 0.08em; }
+    /* アップした曲: アップロードの下に中央揃えで並ぶ（親と同じ中心軸・少し小さいだけ。左ズレさせない） */
+    #overlay .sublist {
+      display: flex; flex-direction: column; gap: 0.4em; width: 100%; box-sizing: border-box;
+      align-items: center;
+    }
+    #overlay .sublist:empty { display: none; }
+    /* 枠は固定幅。長いタイトルは先頭だけ見せて…で省略（ホバーで全文＝title属性） */
+    #overlay .mode.subitem {
+      width: 13em; max-width: 13em; box-sizing: border-box;
+      font-size: 0.78rem; padding: 0.38em 0.9em; opacity: 0.9; text-align: left;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* ===== アップロード用ドロップパネル（どこに落とすか分かるように小窓を出す） ===== */
+    #droppanel {
+      position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1.1em;
+      background: radial-gradient(circle at center, rgba(7, 20, 34, 0.9), rgba(2, 6, 12, 0.97));
+      color: #cfe8ff; font-family: system-ui, sans-serif; letter-spacing: 0.1em;
+      transition: opacity 0.4s ease;
+    }
+    #droppanel.hidden { opacity: 0; pointer-events: none; }
+    #droppanel .dp-title { font-size: 1.05rem; font-weight: 300; letter-spacing: 0.22em; opacity: 0.85; }
+    #droppanel .dp-zone {
+      width: min(80vw, 440px); padding: 2.4em 1.6em; border-radius: 16px; text-align: center;
+      border: 2px dashed rgba(150, 200, 230, 0.45); background: rgba(20, 50, 80, 0.22);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
+    }
+    #droppanel .dp-zone.over { background: rgba(50, 100, 150, 0.42); border-color: rgba(185, 222, 246, 0.9); transform: scale(1.02); }
+    #droppanel .dp-ico { font-size: 2rem; opacity: 0.8; }
+    #droppanel .dp-main { font-size: 0.95rem; margin-top: 0.4em; }
+    #droppanel .dp-sub { font-size: 0.7rem; opacity: 0.55; margin-top: 0.5em; letter-spacing: 0.05em; }
+    #droppanel #dpbrowse {
+      font-family: inherit; font-size: 0.95rem; letter-spacing: 0.12em; cursor: pointer; color: #d3ecff;
+      background: rgba(20, 50, 80, 0.4); border: 1px solid rgba(150, 200, 230, 0.4); border-radius: 999px;
+      padding: 0.6em 1.6em; min-width: 14em;
+      transition: background 0.25s ease, border-color 0.25s ease, transform 0.1s ease;
+    }
+    #droppanel #dpbrowse:hover { background: rgba(40, 90, 140, 0.5); border-color: rgba(185, 222, 246, 0.8); }
+    #droppanel #dpbrowse:active { transform: scale(0.98); }
+    #droppanel .dp-back {
+      background: none; border: none; color: rgba(180, 215, 240, 0.6);
+      font-family: inherit; font-size: 0.8rem; letter-spacing: 0.14em; cursor: pointer; padding: 0.3em 0.8em;
+    }
+    #droppanel .dp-back:hover { color: #d3ecff; }
+    /* タイトルへ戻る確認（急に戻らず一度たずねる） */
+    #confirmback {
+      position: fixed; inset: 0; z-index: 16; display: flex; align-items: center; justify-content: center;
+      background: rgba(3, 9, 16, 0.72); color: #cfe8ff; font-family: system-ui, sans-serif;
+      transition: opacity 0.3s ease;
+    }
+    #confirmback.hidden { opacity: 0; pointer-events: none; }
+    #confirmback .cb-card {
+      display: flex; flex-direction: column; align-items: center; gap: 1.3em; padding: 1.9em 2.2em;
+      border-radius: 16px; letter-spacing: 0.1em; border: 1px solid rgba(150, 200, 230, 0.3);
+      background: radial-gradient(circle at center, rgba(7, 20, 34, 0.96), rgba(2, 6, 12, 0.98));
+    }
+    #confirmback .cb-text { font-size: 1rem; font-weight: 300; letter-spacing: 0.18em; }
+    #confirmback .cb-row { display: flex; gap: 0.8em; }
+    #confirmback .cb-btn {
+      font-family: inherit; font-size: 0.9rem; letter-spacing: 0.14em; cursor: pointer; color: #d3ecff;
+      background: rgba(20, 50, 80, 0.5); border: 1px solid rgba(150, 200, 230, 0.4); border-radius: 999px;
+      padding: 0.55em 1.9em; min-height: 44px; transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    #confirmback .cb-btn:hover { background: rgba(40, 90, 140, 0.6); border-color: rgba(185, 222, 246, 0.8); }
+    #confirmback .cb-ghost { background: none; border-color: rgba(150, 200, 230, 0.25); color: rgba(200, 225, 245, 0.7); }
+    /* デバッグ用タイムコード: 控えめに沈める（世界観を壊さない）。h で表示/非表示 */
+    #hud {
+      position: fixed; left: 14px; bottom: 12px; z-index: 5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; letter-spacing: 0.08em; font-variant-numeric: tabular-nums;
+      color: rgba(150, 200, 230, 0.32); /* ほの青く沈む */
+      pointer-events: none; user-select: none;
+      text-shadow: 0 0 6px rgba(0, 20, 40, 0.6);
+      transition: opacity 0.4s ease;
+    }
+    #hud.hidden { opacity: 0; }
+    /* DEBUG: 左上の特徴量リアルタイム表示（h で表示/非表示）。後で撤去可 */
+    #feat {
+      position: fixed; left: 14px; top: 12px; z-index: 5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; line-height: 1.5; letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums; white-space: pre;
+      color: rgba(150, 200, 230, 0.55);
+      pointer-events: none; user-select: none;
+      text-shadow: 0 0 6px rgba(0, 20, 40, 0.6);
+      transition: opacity 0.4s ease;
+    }
+    #feat.hidden { opacity: 0; }
+    /* デバッグ用シークスライダー: 普段は沈め、ホバーで操作しやすく浮かす */
+    #seek {
+      position: fixed; left: 14px; bottom: 30px; width: 340px; z-index: 6;
+      height: 3px; -webkit-appearance: none; appearance: none;
+      background: rgba(150, 200, 230, 0.16); border-radius: 2px;
+      outline: none; cursor: pointer; opacity: 0.45; transition: opacity 0.3s ease;
+    }
+    #seek:hover { opacity: 1; }
+    #seek.hidden { opacity: 0; pointer-events: none; }
+    #seek::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 11px; height: 11px;
+      border-radius: 50%; background: rgba(185, 222, 246, 0.85);
+      box-shadow: 0 0 7px rgba(140, 200, 255, 0.7);
+    }
+    #seek::-moz-range-thumb {
+      width: 11px; height: 11px; border: none; border-radius: 50%;
+      background: rgba(185, 222, 246, 0.85); box-shadow: 0 0 7px rgba(140, 200, 255, 0.7);
+    }
+    /* 全画面に入った瞬間だけ「ESCで戻れる」とほのかに告げて、ゆっくり沈む（世界観を壊さない） */
+    #fshint {
+      position: fixed; top: 26px; left: 50%; transform: translateX(-50%); z-index: 7;
+      font-family: system-ui, sans-serif; font-size: 0.8rem; letter-spacing: 0.22em;
+      color: rgba(160, 205, 235, 0.6); text-shadow: 0 0 8px rgba(0, 20, 40, 0.6);
+      pointer-events: none; user-select: none;
+      opacity: 0; transition: opacity 1.4s ease;
+    }
+    #fshint.show { opacity: 0.7; }
+    /* 記録中の明確な目印（右上に赤く点滅）。記録できているか一目で分かるように。 */
+    #recbadge {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 8; display: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+      letter-spacing: 0.12em; color: #ff5a5a; padding: 4px 10px; border-radius: 6px;
+      background: rgba(40, 0, 0, 0.35); border: 1px solid rgba(255, 90, 90, 0.5);
+      text-shadow: 0 0 8px rgba(255, 60, 60, 0.7); user-select: none; pointer-events: none;
+    }
+    #recbadge.on { display: block; animation: recblink 1s steps(2, start) infinite; }
+    @keyframes recblink { 50% { opacity: 0.35; } }
+    /* ===== 再生コントロール（トランスポート）: 世界観に馴染むガラス調・下部中央・自動フェード ===== */
+    #transport {
+      position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 7; /* Macのドックに被らない高さ */
+      display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 999px;
+      background: rgba(12, 32, 52, 0.5); border: 1px solid rgba(150, 200, 230, 0.28);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      color: #cfe8ff; font-family: system-ui, sans-serif; box-shadow: 0 4px 24px rgba(0, 10, 25, 0.4);
+      transition: opacity 0.5s ease; user-select: none;
+    }
+    #transport.hidden, #transport.dim { opacity: 0; pointer-events: none; }
+    #transport .tbtn {
+      font-family: inherit; font-size: 1rem; line-height: 1; cursor: pointer; color: #d3ecff;
+      font-variant-emoji: text; /* 対応ブラウザでは字形を絵文字化せずテーマ色に従わせる */
+      background: rgba(30, 66, 100, 0.4); border: 1px solid rgba(150, 200, 230, 0.3);
+      border-radius: 50%; width: 34px; height: 34px; display: grid; place-items: center;
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
+    }
+    #transport .tbtn:hover { background: rgba(50, 100, 150, 0.55); border-color: rgba(185, 222, 246, 0.7); }
+    #transport .tbtn:active { transform: scale(0.94); }
+    #transport .tbtn.active { background: rgba(70, 130, 180, 0.6); border-color: rgba(185, 222, 246, 0.9); color: #eaf6ff; } /* メーター常時表示ON */
+    /* メーターボタン: CSSで小さな棒グラフ（3本の上昇バー）。バー群を中央のグループにまとめ、ボタン中央へ配置 */
+    #transport #tmeters .bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; } /* .tbtn の place-items:center で上下中央 */
+    #transport #tmeters i { display: block; width: 3px; background: currentColor; border-radius: 1px; }
+    #transport #tmeters i:nth-child(1) { height: 6px; }
+    #transport #tmeters i:nth-child(2) { height: 10px; }
+    #transport #tmeters i:nth-child(3) { height: 14px; }
+    /* 再生/停止アイコンもCSSで描画（絵文字/鋭すぎる字形を避け、太さ一定できれい） */
+    #transport #playpause::before {
+      content: ''; display: block; box-sizing: border-box; width: 0; height: 0; margin-left: 2px;
+      border-style: solid; border-width: 7px 0 7px 13px; /* 右向き三角（13×14で鋭すぎない） */
+      border-color: transparent transparent transparent currentColor;
+    }
+    #transport #playpause.is-playing::before { /* 再生中は一時停止＝二本線 */
+      width: 12px; height: 14px; margin-left: 0;
+      border: 0; border-left: 4px solid currentColor; border-right: 4px solid currentColor;
+    }
+    #transport .ttime {
+      font-size: 0.72rem; font-variant-numeric: tabular-nums; opacity: 0.7;
+      min-width: 3em; text-align: center; letter-spacing: 0.05em;
+    }
+    #transport #tseek {
+      width: 40vw; max-width: 460px; min-width: 150px; height: 3px; -webkit-appearance: none; appearance: none;
+      background: rgba(150, 200, 230, 0.22); border-radius: 2px; outline: none; cursor: pointer;
+    }
+    #transport #tseek::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%;
+      background: rgba(190, 225, 250, 0.95); box-shadow: 0 0 8px rgba(140, 200, 255, 0.8);
+    }
+    #transport #tseek::-moz-range-thumb {
+      width: 12px; height: 12px; border: none; border-radius: 50%;
+      background: rgba(190, 225, 250, 0.95); box-shadow: 0 0 8px rgba(140, 200, 255, 0.8);
+    }
+    /* ライブは時間軸が無いので シーク/時間/再生停止 を隠し、タイトルへ等だけ残す */
+    #transport.live #tseek, #transport.live .ttime, #transport.live #playpause { display: none; }
+    /* 再生中に曲名を右下へそっと（世界観を壊さない控えめさ） */
+    #nowplaying {
+      position: fixed; right: 16px; bottom: 14px; z-index: 5; max-width: 42vw; text-align: right;
+      font-family: system-ui, sans-serif; font-size: 0.8rem; letter-spacing: 0.08em;
+      color: rgba(170, 210, 240, 0.5); text-shadow: 0 0 8px rgba(0, 20, 40, 0.6);
+      pointer-events: none; user-select: none; opacity: 0; transition: opacity 0.8s ease;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    #nowplaying.show { opacity: 0.6; }
+    /* ショートカット案内（起動直後だけそっと出して沈む） */
+    #kbdhint {
+      position: fixed; top: 28px; left: 50%; transform: translateX(-50%); z-index: 7; text-align: center;
+      font-family: system-ui, sans-serif; font-size: 0.82rem; letter-spacing: 0.16em; white-space: nowrap;
+      color: rgba(185, 218, 245, 0.7); text-shadow: 0 0 10px rgba(0, 20, 40, 0.7);
+      pointer-events: none; user-select: none; opacity: 0; transition: opacity 1s ease;
+    }
+    #kbdhint.show { opacity: 0.8; }
+    /* 画面へファイルをドラッグ中の案内 */
+    #drophint {
+      position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+      background: rgba(6, 18, 32, 0.72); color: #cfe8ff; box-sizing: border-box;
+      border: 3px dashed rgba(150, 200, 230, 0.5); pointer-events: none;
+      font-family: system-ui, sans-serif; font-size: 1.3rem; letter-spacing: 0.2em;
+    }
+    #drophint.show { display: flex; }
+    /* ===== モバイル / タッチ / アプリ内ブラウザ(IAB) 対応 ===== */
+    /* ライブ: PCは行を表示・注記を隠す / タッチは行を隠し「PC版で」注記を出す */
+    .touch-note { display: none; }
+    :root.touch .liverow { display: none; }
+    :root.touch .modenote.touch-note { display: block; }
+    /* キーボード案内はタッチでは無意味 */
+    :root.touch #kbdhint { display: none; }
+    /* IAB のときだけ外部ブラウザ誘導を出す（イントロに控えめに） */
+    #iabhint { display: none; }
+    :root.iab #iabhint {
+      display: block; max-width: 82vw; text-align: center; line-height: 1.6;
+      font-size: 0.72rem; letter-spacing: 0.06em; color: rgba(185, 218, 245, 0.6);
+    }
+    /* トランスポート: スマホはドック避け不要 → セーフエリアぶん持ち上げ＆タップ領域拡大 */
+    :root.touch #transport { bottom: calc(14px + env(safe-area-inset-bottom)); gap: 10px; padding: 8px 12px; }
+    :root.touch #transport .tbtn { width: 44px; height: 44px; font-size: 1.15rem; }
+    :root.touch #transport #tseek { width: 44vw; }
+    :root.touch #transport #tseek::-webkit-slider-thumb { width: 18px; height: 18px; }
+    :root.touch #transport #tseek::-moz-range-thumb { width: 18px; height: 18px; }
+    :root.touch #nowplaying { bottom: calc(10px + env(safe-area-inset-bottom)); }
+    /* モード選択が縦画面に収まらない時はスクロール（セーフエリア込み）。イントロはセーフエリアだけ確保。 */
+    :root.touch #overlay {
+      overflow-y: auto; justify-content: flex-start;
+      padding: max(7vh, env(safe-area-inset-top)) 4vw calc(7vh + env(safe-area-inset-bottom));
+    }
+    :root.touch #overlay .modes { margin-top: 2vh; }
+    :root.touch #intro { padding: env(safe-area-inset-top) 4vw env(safe-area-inset-bottom); }
+    :root.touch #overlay .mode { min-height: 44px; }
+    :root.touch #dpzone { cursor: pointer; }
+    /* 左上メーター: 縦画面で見切れないよう小さめ＋ノッチ回避（スパークラインは JS 側で短縮済み） */
+    :root.touch #feat { font-size: 9px; left: 10px; top: calc(10px + env(safe-area-inset-top)); }
+    /* 小画面: タイトル・見出しを縮小して収める */
+    @media (max-width: 640px) {
+      #intro .title { font-size: 2rem; }
+      #overlay .title { font-size: 1.3rem; margin-bottom: 1.1em; }
+      #overlay .modehead { font-size: 0.82rem; letter-spacing: 0.22em; }
+      #overlay .mode { min-width: 14em; }
+    }
+  </style>
+  <!-- Three.js は CDN（import map）で読む。ビルド不要・node_modules を OneDrive に作らない -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/",
+      "lil-gui": "https://unpkg.com/lil-gui@0.20.0/dist/lil-gui.esm.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <input id="seek" class="hidden" type="range" min="0" max="100" step="0.1" value="0" />
+  <div id="hud" class="hidden">0:00.0 / 0:00.0</div>
+  <div id="feat" class="hidden"></div>
+  <div id="fshint">ESC で戻れます</div>
+  <div id="recbadge">● REC</div>
+  <div id="nowplaying"></div>
+  <div id="kbdhint">Space 再生/停止　·　Esc タイトルへ　·　F 全画面</div>
+  <div id="transport" class="hidden">
+    <button id="playpause" class="tbtn" title="再生/停止 (Space)"></button>
+    <span id="tcur" class="ttime">0:00</span>
+    <input id="tseek" type="range" min="0" max="100" step="0.1" value="0" />
+    <span id="tdur" class="ttime">0:00</span>
+    <button id="tmeters" class="tbtn" title="メーター表示 ON/OFF"><span class="bars"><i></i><i></i><i></i></span></button>
+    <button id="thome" class="tbtn" title="タイトルへ (Esc)">⌂</button>
+  </div>
+  <div id="drophint">⬆　曲をここにドロップ</div>
+  <div id="confirmback" class="hidden">
+    <div class="cb-card">
+      <div class="cb-text">タイトルに戻りますか？</div>
+      <div class="cb-row">
+        <button id="cbyes" class="cb-btn">戻る</button>
+        <button id="cbno" class="cb-btn cb-ghost">つづける</button>
+      </div>
+    </div>
+  </div>
+  <div id="droppanel" class="hidden">
+    <div class="dp-title">曲をアップロード</div>
+    <div id="dpzone" class="dp-zone">
+      <div class="dp-ico">⬆</div>
+      <div class="dp-main">ここにドロップ、またはタップして選ぶ</div>
+      <div class="dp-sub">mp3 / wav / m4a / flac / ogg　（WAV・高音質だとより忠実）</div>
+    </div>
+    <button id="dpbrowse">📁 ファイルを選ぶ</button>
+    <button id="dpback" class="dp-back">← 戻る</button>
+    <input id="uploadfile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" hidden />
+  </div>
+  <div id="intro">
+    <div class="title">Lampyris</div>
+    <div class="sub">水中の光</div>
+    <button class="start" id="introstart">はじめる</button>
+    <div id="iabhint">快適に見るには、右上の「…」メニューから<br>Safari / Chrome で開いてください</div>
+  </div>
+  <div id="overlay" class="hidden">
+    <div class="title">Lampyris</div>
+    <div class="modes">
+      <!-- 収録曲モード -->
+      <section class="modegroup">
+        <div class="modehead">収録曲モード</div>
+        <div class="songlist" id="songlist"></div>
+      </section>
+      <!-- アップロードモード（下にアップした曲がサブフォルダ的に並ぶ） -->
+      <section class="modegroup">
+        <div class="modehead">アップロードモード</div>
+        <button class="mode upload" id="uploadmode">⬆ 自分の曲をアップロード<span class="sub">mp3対応 / WAV推奨</span></button>
+        <div class="sublist" id="uploadlist"></div>
+      </section>
+      <!-- ライブモード（実験的。マイク/タブを小さく横並び） -->
+      <section class="modegroup">
+        <div class="modehead">ライブモード <span class="tag">実験的</span></div>
+        <div class="liverow">
+          <button class="mode mini" data-mode="mic">🎤 マイク<span class="sub">周りの音・スピーカーを拾う</span></button>
+          <button class="mode mini" data-mode="tab">🔊 タブ音声<span class="sub">タブの音を共有（Chrome/Edge）</span></button>
+        </div>
+        <div class="modenote touch-note">ライブモード（マイク / タブ音声）は PC版でご利用ください</div>
+      </section>
+    </div>
+    <div class="hint">モードを選んでください</div>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

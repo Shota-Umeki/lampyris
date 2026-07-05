@@ -1,0 +1,16 @@
+[
+  {
+    "id": "nocturnal",
+    "title": "The Nocturnal Odyssey",
+    "audio": "assets/songs/nocturnal.mp3",
+    "features": "assets/songs/nocturnal_features.json",
+    "look": {}
+  },
+  {
+    "id": "limitless",
+    "title": "Limitless",
+    "audio": "assets/songs/limitless.mp3",
+    "features": "assets/songs/limitless_features.json",
+    "look": {}
+  }
+]
